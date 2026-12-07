@@ -1,0 +1,549 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>校園二手商品情報雷達 | Campus Secondhand Radar</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans TC", sans-serif; }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-800 min-h-screen flex flex-col">
+
+  <!-- 頂部導覽列 -->
+  <header class="bg-indigo-600 text-white shadow-md sticky top-0 z-30">
+    <div class="max-w-6xl mx-auto px-4 py-4 flex flex-wrap items-center justify-between gap-4">
+      <div class="flex items-center gap-3">
+        <span class="text-2xl">📡</span>
+        <div>
+          <h1 class="text-xl font-bold tracking-wide">校園二手商品情報雷達</h1>
+          <p class="text-xs text-indigo-200">跨平台比價・即時降價追蹤・社群聯防回報</p>
+        </div>
+      </div>
+
+      <!-- 學號切換與個人追蹤清單按鈕 -->
+      <div class="flex items-center gap-3">
+        <div class="flex items-center bg-indigo-700/80 rounded-lg px-3 py-1.5 border border-indigo-500">
+          <span class="text-xs text-indigo-200 mr-2">目前學號：</span>
+          <select id="student-id-input" onchange="refreshFavoriteBadge()"
+                  class="bg-indigo-800 text-white text-sm font-medium px-2 py-0.5 rounded focus:outline-none">
+            <option value="s115321520">s115321520 (Roy)</option>
+            <option value="s115321521">s115321521 (小明)</option>
+          </select>
+        </div>
+        <button onclick="openFavoritesModal()"
+                class="bg-amber-400 hover:bg-amber-300 text-slate-900 font-semibold text-sm px-4 py-2 rounded-lg shadow transition flex items-center gap-1.5">
+          <span>⭐ 我的降價追蹤</span>
+          <span id="fav-badge" class="bg-slate-900 text-amber-300 text-xs px-1.5 py-0.5 rounded-full">0</span>
+        </button>
+        <a href="api/docs" target="_blank"
+           class="hidden sm:inline-block text-xs bg-indigo-800 hover:bg-indigo-900 px-3 py-2 rounded-lg border border-indigo-500 transition">
+          API 文件
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <!-- 主內容區 -->
+  <main class="max-w-6xl mx-auto px-4 py-6 flex-1 w-full">
+
+    <!-- 搜尋與多條件篩選面板 -->
+    <section class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5 mb-6">
+      <div class="grid grid-cols-1 md:grid-cols-12 gap-4">
+        <div class="md:col-span-5">
+          <label class="block text-xs font-semibold text-slate-500 mb-1">關鍵字搜尋</label>
+          <input id="search-q" type="text" placeholder="輸入書名、課程、機車型號（如：微積分）"
+                 onkeydown="if(event.key==='Enter') fetchItems()"
+                 class="w-full px-3.5 py-2 rounded-xl border border-slate-300 focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 text-sm" />
+        </div>
+
+        <div class="md:col-span-4">
+          <label class="block text-xs font-semibold text-slate-500 mb-1">預算區間 (NT$)</label>
+          <div class="flex items-center gap-2">
+            <input id="min-price" type="number" min="0" placeholder="最低價"
+                   class="w-full px-3 py-2 rounded-xl border border-slate-300 focus:ring-2 focus:ring-indigo-500 text-sm" />
+            <span class="text-slate-400">~</span>
+            <input id="max-price" type="number" min="0" placeholder="最高價"
+                   class="w-full px-3 py-2 rounded-xl border border-slate-300 focus:ring-2 focus:ring-indigo-500 text-sm" />
+          </div>
+        </div>
+
+        <div class="md:col-span-3 flex items-end gap-2">
+          <div class="flex-1">
+            <label class="block text-xs font-semibold text-slate-500 mb-1">排序方式</label>
+            <select id="sort-select" onchange="fetchItems()"
+                    class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-sm focus:ring-2 focus:ring-indigo-500">
+              <option value="price_asc">價格：由低到高</option>
+              <option value="price_desc">價格：由高到低</option>
+              <option value="newest">時間：最新發布</option>
+            </select>
+          </div>
+          <button onclick="fetchItems()"
+                  class="bg-indigo-600 hover:bg-indigo-700 text-white font-semibold px-5 py-2 rounded-xl text-sm shadow-sm transition h-[38px]">
+            搜尋
+          </button>
+        </div>
+      </div>
+
+      <!-- 分類快速篩選標籤 -->
+      <div class="mt-4 pt-4 border-t border-slate-100 flex flex-wrap items-center gap-2">
+        <span class="text-xs font-semibold text-slate-500 mr-1">商品分類：</span>
+        <div id="category-pills" class="flex flex-wrap gap-2">
+          <button onclick="selectCategory(0)" data-cid="0"
+                  class="cat-btn bg-indigo-600 text-white text-xs font-medium px-3.5 py-1.5 rounded-full transition">
+            全部分類
+          </button>
+        </div>
+        <button onclick="resetFilters()" class="ml-auto text-xs text-slate-400 hover:text-indigo-600 underline">
+          清除篩選條件
+        </button>
+      </div>
+    </section>
+
+    <!-- 搜尋結果統計列 -->
+    <div class="flex items-center justify-between mb-4">
+      <p class="text-sm text-slate-600">
+        共找到 <span id="result-count" class="font-bold text-indigo-600">0</span> 筆有效校園二手情報
+      </p>
+    </div>
+
+    <!-- 商品卡片網格 -->
+    <section id="items-grid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+    </section>
+
+  </main>
+
+  <!-- 彈窗 1：商品詳情 Modal -->
+  <div id="detail-modal" class="fixed inset-0 bg-slate-900/50 hidden items-center justify-center z-40 p-4">
+    <div class="bg-white rounded-2xl max-w-lg w-full p-6 shadow-xl relative">
+      <button onclick="closeModal('detail-modal')" class="absolute top-4 right-4 text-slate-400 hover:text-slate-700 text-xl font-bold">×</button>
+      <div id="detail-content">載入中...</div>
+    </div>
+  </div>
+
+  <!-- 彈窗 2：加入收藏 / 設定降價目標價 Modal -->
+  <div id="fav-add-modal" class="fixed inset-0 bg-slate-900/50 hidden items-center justify-center z-40 p-4">
+    <div class="bg-white rounded-2xl max-w-md w-full p-6 shadow-xl relative">
+      <button onclick="closeModal('fav-add-modal')" class="absolute top-4 right-4 text-slate-400 hover:text-slate-700 text-xl font-bold">×</button>
+      <h3 class="text-lg font-bold text-slate-800 mb-1">⭐ 加入降價追蹤清單</h3>
+      <p id="fav-add-title" class="text-sm text-slate-500 mb-4"></p>
+
+      <input type="hidden" id="fav-add-oid" />
+      <div class="mb-4">
+        <label class="block text-xs font-semibold text-slate-600 mb-1">
+          設定期望目標價 (NT$) <span class="text-slate-400 font-normal">（選填，低於此價格時自動標示達標）</span>
+        </label>
+        <input id="fav-target-price" type="number" min="0" placeholder="例如：400"
+               class="w-full px-3.5 py-2 rounded-xl border border-slate-300 focus:ring-2 focus:ring-indigo-500 text-sm" />
+      </div>
+
+      <div class="flex justify-end gap-2">
+        <button onclick="closeModal('fav-add-modal')" class="px-4 py-2 text-sm text-slate-600 hover:bg-slate-100 rounded-xl">取消</button>
+        <button onclick="submitFavorite()" class="px-5 py-2 text-sm bg-indigo-600 hover:bg-indigo-700 text-white font-semibold rounded-xl shadow-sm">
+          確認收藏
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 彈窗 3：我的降價追蹤清單 Modal -->
+  <div id="favorites-modal" class="fixed inset-0 bg-slate-900/50 hidden items-center justify-center z-40 p-4">
+    <div class="bg-white rounded-2xl max-w-2xl w-full p-6 shadow-xl relative max-h-[85vh] flex flex-col">
+      <div class="flex items-center justify-between pb-3 border-b border-slate-100">
+        <div>
+          <h3 class="text-lg font-bold text-slate-800">⭐ 個人降價追蹤清單</h3>
+          <p class="text-xs text-slate-500">資料即時讀取自 <code class="bg-slate-100 px-1 rounded">public.radar_favorites</code> 視圖</p>
+        </div>
+        <button onclick="closeModal('favorites-modal')" class="text-slate-400 hover:text-slate-700 text-2xl font-bold">×</button>
+      </div>
+      <div id="favorites-list" class="overflow-y-auto py-4 space-y-3 flex-1">
+        載入中...
+      </div>
+    </div>
+  </div>
+
+  <!-- 彈窗 4：回報已售出 / 檢舉違規 Modal -->
+  <div id="report-modal" class="fixed inset-0 bg-slate-900/50 hidden items-center justify-center z-40 p-4">
+    <div class="bg-white rounded-2xl max-w-md w-full p-6 shadow-xl relative">
+      <button onclick="closeModal('report-modal')" class="absolute top-4 right-4 text-slate-400 hover:text-slate-700 text-xl font-bold">×</button>
+      <h3 class="text-lg font-bold text-rose-600 mb-1">🚨 社群聯防回報 / 檢舉</h3>
+      <p id="report-item-title" class="text-sm text-slate-600 font-medium mb-3"></p>
+      <p class="text-xs text-slate-500 bg-rose-50 border border-rose-100 rounded-lg p-2.5 mb-4">
+        累積達 <b>2 位</b> 不同學生回報後，系統將自動下架並從搜尋列表隱藏此商品，維護情報庫品質。
+      </p>
+
+      <input type="hidden" id="report-item-oid" />
+      <div class="mb-3">
+        <label class="block text-xs font-semibold text-slate-600 mb-1">回報類型</label>
+        <select id="report-type" class="w-full px-3.5 py-2 rounded-xl border border-slate-300 bg-white text-sm">
+          <option value="sold">📦 商品已在原社團留言「已售出」</option>
+          <option value="scam">⚠️ 疑似假帳號 / 詐騙釣魚貼文</option>
+          <option value="invalid">❌ 價格標示錯誤 / 廣告無關貼文</option>
+        </select>
+      </div>
+
+      <div class="mb-4">
+        <label class="block text-xs font-semibold text-slate-600 mb-1">補充說明（選填）</label>
+        <input id="report-detail" type="text" placeholder="例如：賣家在留言處已回覆售出"
+               class="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm" />
+      </div>
+
+      <div class="flex justify-end gap-2">
+        <button onclick="closeModal('report-modal')" class="px-4 py-2 text-sm text-slate-600 hover:bg-slate-100 rounded-xl">取消</button>
+        <button onclick="submitReport()" class="px-5 py-2 text-sm bg-rose-600 hover:bg-rose-700 text-white font-semibold rounded-xl shadow-sm">
+          送出回報
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    let currentCid = 0;
+
+    function formatTime(isoStr) {
+      if (!isoStr) return "未知時間";
+      const d = new Date(isoStr);
+      return d.toLocaleString("zh-TW", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
+    }
+
+    function getPlatformBadge(platform) {
+      if (!platform) return `<span class="bg-slate-100 text-slate-600 text-xs px-2.5 py-0.5 rounded-md font-medium">未知來源</span>`;
+      if (platform.includes("Dcard")) {
+        return `<span class="bg-sky-100 text-sky-700 text-xs px-2.5 py-0.5 rounded-md font-semibold">${platform}</span>`;
+      }
+      return `<span class="bg-blue-100 text-blue-700 text-xs px-2.5 py-0.5 rounded-md font-semibold">${platform}</span>`;
+    }
+
+    async function loadCategories() {
+      try {
+        const res = await fetch("api/radar/categories");
+        const json = await res.json();
+        const container = document.getElementById("category-pills");
+        if (json.status === "success") {
+          const pills = json.data.map(cat => `
+            <button onclick="selectCategory(${cat.cid})" data-cid="${cat.cid}"
+                    class="cat-btn bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-medium px-3.5 py-1.5 rounded-full transition">
+              ${cat.name} <span class="opacity-70">(${cat.n})</span>
+            </button>
+          `).join("");
+          container.insertAdjacentHTML("beforeend", pills);
+        }
+      } catch (err) {
+        console.error("分類載入失敗:", err);
+      }
+    }
+
+    function selectCategory(cid) {
+      currentCid = cid;
+      document.querySelectorAll(".cat-btn").forEach(btn => {
+        if (Number(btn.dataset.cid) === cid) {
+          btn.className = "cat-btn bg-indigo-600 text-white text-xs font-medium px-3.5 py-1.5 rounded-full transition shadow-sm";
+        } else {
+          btn.className = "cat-btn bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-medium px-3.5 py-1.5 rounded-full transition";
+        }
+      });
+      fetchItems();
+    }
+
+    function resetFilters() {
+      document.getElementById("search-q").value = "";
+      document.getElementById("min-price").value = "";
+      document.getElementById("max-price").value = "";
+      document.getElementById("sort-select").value = "price_asc";
+      selectCategory(0);
+    }
+
+    async function fetchItems() {
+      const q = document.getElementById("search-q").value.trim();
+      const minPrice = document.getElementById("min-price").value;
+      const maxPrice = document.getElementById("max-price").value;
+      const sort = document.getElementById("sort-select").value;
+
+      const params = new URLSearchParams();
+      if (q) params.append("q", q);
+      if (currentCid && currentCid !== 0) params.append("cid", currentCid);
+      if (minPrice !== "") params.append("min_price", minPrice);
+      if (maxPrice !== "") params.append("max_price", maxPrice);
+      params.append("sort", sort);
+
+      const grid = document.getElementById("items-grid");
+      grid.innerHTML = `<div class="col-span-full text-center py-12 text-slate-400">正在掃描校園二手情報...</div>`;
+
+      try {
+        const res = await fetch(`api/radar/items?${params.toString()}`);
+        const json = await res.json();
+
+        document.getElementById("result-count").textContent = json.count || 0;
+
+        if (!json.data || json.data.length === 0) {
+          grid.innerHTML = `
+            <div class="col-span-full bg-white rounded-2xl border border-slate-200 p-12 text-center">
+              <p class="text-lg font-semibold text-slate-600 mb-1">找不到符合條件的有效二手商品</p>
+              <p class="text-sm text-slate-400">試試看放寬價格區間或更換其他關鍵字吧！</p>
+            </div>`;
+          return;
+        }
+
+        grid.innerHTML = json.data.map(item => `
+          <article class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm hover:shadow-md transition flex flex-col justify-between">
+            <div>
+              <div class="flex items-center justify-between gap-2 mb-2.5">
+                ${getPlatformBadge(item.source_platform)}
+                <span class="text-xs font-medium text-indigo-600 bg-indigo-50 px-2.5 py-0.5 rounded-md">
+                  ${item.class_name || "未分類"}
+                </span>
+              </div>
+
+              <h2 class="text-base font-bold text-slate-800 line-clamp-2 mb-2">${item.item_title}</h2>
+
+              <p class="text-2xl font-extrabold text-rose-600 mb-3">
+                ${item.price !== null ? `NT$ ${Number(item.price).toLocaleString()}` : "價格未標示"}
+              </p>
+
+              <p class="text-xs text-slate-500 line-clamp-2 bg-slate-50 p-2.5 rounded-lg mb-4">
+                ${item.raw_content || "無詳細貼文摘要"}
+              </p>
+            </div>
+
+            <div class="pt-3 border-t border-slate-100">
+              <div class="flex items-center justify-between text-xs text-slate-400 mb-3">
+                <span>發布：${formatTime(item.post_time)}</span>
+                <button onclick="openReportModal(${item.item_oid}, '${item.item_title.replace(/'/g, "\\'")}')"
+                        class="text-rose-400 hover:text-rose-600 font-medium transition">
+                  🚨 回報售出/檢舉
+                </button>
+              </div>
+
+              <div class="grid grid-cols-3 gap-2">
+                <button onclick="openDetailModal(${item.item_oid})"
+                        class="bg-slate-100 hover:bg-slate-200 text-slate-700 font-medium text-xs py-2 rounded-lg transition">
+                  詳情
+                </button>
+                <button onclick="openAddFavModal(${item.item_oid}, '${item.item_title.replace(/'/g, "\\'")}', ${item.price})"
+                        class="bg-amber-50 hover:bg-amber-100 text-amber-700 border border-amber-200 font-semibold text-xs py-2 rounded-lg transition">
+                  ⭐ 追蹤
+                </button>
+                <a href="${item.post_url}" target="_blank"
+                   class="bg-indigo-600 hover:bg-indigo-700 text-white font-medium text-xs py-2 rounded-lg text-center transition">
+                  前往原文 ↗
+                </a>
+              </div>
+            </div>
+          </article>
+        `).join("");
+      } catch (err) {
+        grid.innerHTML = `<div class="col-span-full text-center py-12 text-rose-500">資料載入失敗，請確認後端伺服器是否啟動。</div>`;
+      }
+    }
+
+    async function openDetailModal(itemOid) {
+      const modal = document.getElementById("detail-modal");
+      const content = document.getElementById("detail-content");
+      modal.classList.remove("hidden");
+      modal.classList.add("flex");
+      content.innerHTML = `<p class="text-center py-8 text-slate-400">載入商品詳情中...</p>`;
+
+      try {
+        const res = await fetch(`api/radar/items/${itemOid}`);
+        const json = await res.json();
+        const item = json.data;
+
+        content.innerHTML = `
+          <div class="flex flex-wrap items-center gap-2 mb-3">
+            ${getPlatformBadge(item.source_platform)}
+            <span class="text-xs bg-indigo-50 text-indigo-600 px-2.5 py-0.5 rounded-md font-medium">${item.class_name}</span>
+            <span class="text-xs bg-amber-50 text-amber-700 px-2.5 py-0.5 rounded-md font-medium">⭐ ${item.favorite_count} 人追蹤</span>
+            <span class="text-xs bg-rose-50 text-rose-600 px-2.5 py-0.5 rounded-md font-medium">🚨 ${item.report_count} 人回報</span>
+          </div>
+          <h3 class="text-xl font-bold text-slate-800 mb-2">${item.item_title}</h3>
+          <p class="text-2xl font-extrabold text-rose-600 mb-4">NT$ ${Number(item.price).toLocaleString()}</p>
+          <div class="bg-slate-50 border border-slate-200 rounded-xl p-4 mb-4">
+            <p class="text-xs font-semibold text-slate-400 mb-1">原始貼文內容：</p>
+            <p class="text-sm text-slate-700 whitespace-pre-line leading-relaxed">${item.raw_content || "無內文"}</p>
+          </div>
+          <div class="flex items-center justify-between text-xs text-slate-400 mb-5">
+            <span>原始發文時間：${formatTime(item.post_time)}</span>
+            <span>商品編號：#${item.item_oid}</span>
+          </div>
+          <a href="${item.post_url}" target="_blank"
+             class="block w-full bg-indigo-600 hover:bg-indigo-700 text-white text-center font-semibold py-2.5 rounded-xl transition">
+            前往 ${item.source_platform} 原始貼文私訊賣家 ↗
+          </a>
+        `;
+      } catch (err) {
+        content.innerHTML = `<p class="text-rose-500 text-center py-6">無法取得商品詳情</p>`;
+      }
+    }
+
+    function openAddFavModal(oid, title, currentPrice) {
+      document.getElementById("fav-add-oid").value = oid;
+      document.getElementById("fav-add-title").textContent = `${title}（目前開價：NT$ ${currentPrice}）`;
+      document.getElementById("fav-target-price").value = currentPrice ? Math.max(0, currentPrice - 50) : "";
+      const modal = document.getElementById("fav-add-modal");
+      modal.classList.remove("hidden");
+      modal.classList.add("flex");
+    }
+
+    async function submitFavorite() {
+      const studentId = document.getElementById("student-id-input").value.trim();
+      const itemOid = Number(document.getElementById("fav-add-oid").value);
+      const targetVal = document.getElementById("fav-target-price").value;
+      const targetPrice = targetVal !== "" ? Number(targetVal) : null;
+
+      try {
+        const res = await fetch("api/radar/favorites", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ student_id: studentId, item_oid: itemOid, target_price: targetPrice })
+        });
+        const json = await res.json();
+        if (!res.ok) {
+          alert(json.detail || "收藏失敗");
+          return;
+        }
+        closeModal("fav-add-modal");
+        refreshFavoriteBadge();
+        alert("✅ 已成功加入個人追蹤清單！");
+      } catch (err) {
+        alert("網路連線錯誤");
+      }
+    }
+
+    // 開啟回報/檢舉視窗
+    function openReportModal(oid, title) {
+      document.getElementById("report-item-oid").value = oid;
+      document.getElementById("report-item-title").textContent = `對象商品：${title} (#${oid})`;
+      document.getElementById("report-detail").value = "";
+      const modal = document.getElementById("report-modal");
+      modal.classList.remove("hidden");
+      modal.classList.add("flex");
+    }
+
+    // 送出回報/檢舉請求 (POST /api/radar/reports)
+    async function submitReport() {
+      const studentId = document.getElementById("student-id-input").value.trim();
+      const itemOid = Number(document.getElementById("report-item-oid").value);
+      const reportType = document.getElementById("report-type").value;
+      const detail = document.getElementById("report-detail").value;
+
+      try {
+        const res = await fetch("api/radar/reports", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            student_id: studentId,
+            item_oid: itemOid,
+            report_type: reportType,
+            detail: detail
+          })
+        });
+        const json = await res.json();
+        if (!res.ok) {
+          alert("⚠️ " + (json.detail || "回報失敗"));
+          return;
+        }
+        closeModal("report-modal");
+        alert("✅ " + json.message);
+        // 若商品達到門檻被自動隱藏，重新整理列表即可看到商品即時下架
+        if (json.data && json.data.auto_hidden) {
+          fetchItems();
+        }
+      } catch (err) {
+        alert("網路連線錯誤");
+      }
+    }
+
+    async function refreshFavoriteBadge() {
+      const studentId = document.getElementById("student-id-input").value.trim();
+      if (!studentId) return;
+      try {
+        const res = await fetch(`api/radar/favorites/${encodeURIComponent(studentId)}`);
+        const json = await res.json();
+        if (json.status === "success") {
+          document.getElementById("fav-badge").textContent = json.count;
+        }
+      } catch (err) {}
+    }
+
+    async function openFavoritesModal() {
+      const studentId = document.getElementById("student-id-input").value.trim();
+      const modal = document.getElementById("favorites-modal");
+      const listContainer = document.getElementById("favorites-list");
+      modal.classList.remove("hidden");
+      modal.classList.add("flex");
+      listContainer.innerHTML = `<p class="text-center py-8 text-slate-400">讀取追蹤清單中...</p>`;
+
+      try {
+        const res = await fetch(`api/radar/favorites/${encodeURIComponent(studentId)}`);
+        const json = await res.json();
+
+        document.getElementById("fav-badge").textContent = json.count || 0;
+
+        if (!json.data || json.data.length === 0) {
+          listContainer.innerHTML = `<p class="text-center py-8 text-slate-400">學號 ${studentId} 目前尚未追蹤任何商品</p>`;
+          return;
+        }
+
+        listContainer.innerHTML = json.data.map(fav => `
+          <div class="border ${fav.is_price_dropped ? 'border-emerald-300 bg-emerald-50/40' : 'border-slate-200 bg-white'} rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <div class="flex items-center gap-2 mb-1">
+                ${getPlatformBadge(fav.source_platform)}
+                ${fav.is_price_dropped
+                  ? `<span class="bg-emerald-600 text-white text-xs font-bold px-2 py-0.5 rounded-md animate-pulse">🎉 已達目標降價！</span>`
+                  : `<span class="bg-slate-100 text-slate-500 text-xs px-2 py-0.5 rounded-md">尚未達標</span>`}
+              </div>
+              <h4 class="font-bold text-slate-800 text-sm">${fav.item_title}</h4>
+              <p class="text-xs text-slate-600 mt-1">
+                目前價格：<span class="font-bold text-rose-600">NT$ ${Number(fav.current_price).toLocaleString()}</span>
+                <span class="mx-2 text-slate-300">|</span>
+                你的目標價：<span class="font-bold text-indigo-600">${fav.target_price !== null ? `NT$ ${Number(fav.target_price).toLocaleString()}` : "未設定"}</span>
+              </p>
+            </div>
+
+            <div class="flex items-center gap-2">
+              <a href="${fav.post_url}" target="_blank"
+                 class="text-xs bg-indigo-600 hover:bg-indigo-700 text-white px-3 py-1.5 rounded-lg font-medium">
+                前往原文
+              </a>
+              <button onclick="removeFavorite(${fav.item_oid})"
+                      class="text-xs bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 px-3 py-1.5 rounded-lg">
+                移除
+              </button>
+            </div>
+          </div>
+        `).join("");
+      } catch (err) {
+        listContainer.innerHTML = `<p class="text-center py-6 text-rose-500">讀取追蹤清單失敗</p>`;
+      }
+    }
+
+    async function removeFavorite(itemOid) {
+      const studentId = document.getElementById("student-id-input").value.trim();
+      try {
+        const res = await fetch(`api/radar/favorites?student_id=${encodeURIComponent(studentId)}&item_oid=${itemOid}`, {
+          method: "DELETE"
+        });
+        if (res.ok) {
+          openFavoritesModal();
+        }
+      } catch (err) {
+        alert("移除失敗");
+      }
+    }
+
+    function closeModal(modalId) {
+      const modal = document.getElementById(modalId);
+      modal.classList.add("hidden");
+      modal.classList.remove("flex");
+    }
+
+    window.addEventListener("DOMContentLoaded", () => {
+      loadCategories();
+      fetchItems();
+      refreshFavoriteBadge();
+    });
+  </script>
+</body>
+</html>
